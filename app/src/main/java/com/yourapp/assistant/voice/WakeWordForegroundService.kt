@@ -84,7 +84,7 @@ class WakeWordForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun initKeywordSpotter() {
+        private fun initKeywordSpotter() {
         val config = KeywordSpotterConfig(
             featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
             modelConfig = OnlineModelConfig(
@@ -98,8 +98,8 @@ class WakeWordForegroundService : Service() {
                 provider = "cpu"
             ),
             keywordsFile = "kws/keywords.txt",
-            keywordsScore = 2.0f,
-            keywordsThreshold = 0.15f
+            keywordsScore = 2.5f,
+            keywordsThreshold = 0.08f
         )
         keywordSpotter = KeywordSpotter(assets, config)
         kwsStream = keywordSpotter.createStream()
@@ -121,10 +121,9 @@ class WakeWordForegroundService : Service() {
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        // 50ms chunks (800 samples) for faster wake-word detection
-        val chunkSize = 800
+        val chunkSize = 800 // 50ms chunks
         audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -142,9 +141,11 @@ class WakeWordForegroundService : Service() {
                 if (readCount <= 0) continue
 
                 for (i in 0 until readCount) {
-                    val sample = shortBuffer[i] / 32768.0f
-                    floatBuffer[i] = sample
-                    ringBuffer[ringWritePos] = sample
+                    val raw = shortBuffer[i] / 32768.0f
+                    // Boost quiet mic input for reliable wake-word detection
+                    val boosted = (raw * 2.0f).coerceIn(-1.0f, 1.0f)
+                    floatBuffer[i] = boosted
+                    ringBuffer[ringWritePos] = raw
                     ringWritePos = (ringWritePos + 1) % ringBuffer.size
                 }
 
@@ -163,6 +164,7 @@ class WakeWordForegroundService : Service() {
             }
         }
     }
+
 
     private suspend fun handleWakeWordDetected(keyword: String) {
         if (!voiceprintManager.isEnrolled()) {

@@ -31,12 +31,10 @@ class CommandExecutor(private val context: Context) {
     suspend fun execute(action: CommandAction): ExecutionResult {
         return when (action) {
             is CommandAction.ToggleSetting -> {
-                if (AssistantAccessibilityService.instance == null) {
-                    return accessibilityMissingResult()
-                }
+                if (AssistantAccessibilityService.instance == null) return accessibilityMissingResult()
                 val ok = toggleController.setSetting(action.setting, action.state)
                 if (ok) {
-                    ExecutionResult(true, "Updated ${action.setting.name.lowercase().replace('_', ' ')} (${action.state})")
+                    ExecutionResult(true, "Updated ${action.setting.name.lowercase().replace('_', ' ')}")
                 } else {
                     ExecutionResult(false, "Could not find Quick Settings tile for ${action.setting.name}")
                 }
@@ -44,53 +42,37 @@ class CommandExecutor(private val context: Context) {
 
             is CommandAction.OpenApp -> {
                 val ok = appController.openAppByName(action.appName)
-                if (ok) {
-                    ExecutionResult(true, "Opened ${action.appName}")
-                } else {
-                    ExecutionResult(false, "App '${action.appName}' not found on device")
-                }
+                if (ok) ExecutionResult(true, "Opened ${action.appName}")
+                else ExecutionResult(false, "App '${action.appName}' not found")
+            }
+
+            is CommandAction.PlayMedia -> {
+                val ok = appController.playInApp(action.appName, action.query)
+                if (ok) ExecutionResult(true, "Playing ${action.query} on ${action.appName}")
+                else ExecutionResult(false, "Could not play ${action.query} on ${action.appName}")
             }
 
             is CommandAction.SearchInApp -> {
-                if (AssistantAccessibilityService.instance == null) {
-                    return accessibilityMissingResult()
-                }
                 val ok = appController.searchInApp(action.appName, action.query)
-                if (ok) {
-                    ExecutionResult(true, "Searched '${action.query}' in ${action.appName}")
-                } else {
-                    ExecutionResult(false, "Failed to search in ${action.appName}")
-                }
+                if (ok) ExecutionResult(true, "Searched ${action.query} on ${action.appName}")
+                else ExecutionResult(false, "Failed to search in ${action.appName}")
             }
 
             is CommandAction.SendMessage -> {
-                if (AssistantAccessibilityService.instance == null) {
-                    return accessibilityMissingResult()
-                }
+                if (AssistantAccessibilityService.instance == null) return accessibilityMissingResult()
                 val ok = appController.sendMessage(action.app, action.recipient, action.message)
-                if (ok) {
-                    ExecutionResult(true, "Sent message to ${action.recipient} on ${action.app.displayName}")
-                } else {
-                    ExecutionResult(false, "Could not complete sending message on ${action.app.displayName}")
-                }
+                if (ok) ExecutionResult(true, "Sent message to ${action.recipient} on ${action.app.displayName}")
+                else ExecutionResult(false, "Could not send message to ${action.recipient} on ${action.app.displayName}")
             }
 
-            is CommandAction.MakeCall -> {
-                callController.makeCall(action.target)
-            }
-
-            is CommandAction.EndCall -> {
-                callController.endCall()
-            }
-
-            is CommandAction.Unknown -> {
-                ExecutionResult(false, "Didn't understand: \"${action.rawTranscript}\"")
-            }
+            is CommandAction.MakeCall -> callController.makeCall(action.target)
+            is CommandAction.EndCall -> callController.endCall()
+            is CommandAction.Unknown -> ExecutionResult(false, "Didn't understand: \"${action.rawTranscript}\"")
         }
     }
 
     private fun accessibilityMissingResult() = ExecutionResult(
         success = false,
-        message = "Enable VoiceAssistant in Settings > Accessibility to use this command."
+        message = "Enable VoiceAssistant in Settings > Accessibility first."
     )
 }

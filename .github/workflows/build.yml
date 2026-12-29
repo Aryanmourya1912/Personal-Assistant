@@ -8,8 +8,6 @@ on:
   workflow_dispatch:
 
 env:
-  # Change this to any English wake phrase you want (UPPERCASE)
-  WAKE_PHRASE: "HEY NOVA"
   KWS_MODEL_NAME: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
   KWS_URL: "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
   SPEAKER_MODEL_FILE: "wespeaker_en_voxceleb_resnet34_LM.onnx"
@@ -45,42 +43,44 @@ jobs:
 
           KWS_DIR=".ci-models/${{ env.KWS_MODEL_NAME }}"
 
-          # Copy only the quantized runtime files needed by WakeWordForegroundService.kt
           cp "$KWS_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/kws/
           cp "$KWS_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx" app/src/main/assets/kws/
           cp "$KWS_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/kws/
           cp "$KWS_DIR/tokens.txt" app/src/main/assets/kws/
 
-          # Copy WeSpeaker voiceprint model
           cp ".ci-models/${{ env.SPEAKER_MODEL_FILE }}" app/src/main/assets/speaker/
 
-          # Tokenize WAKE_PHRASE using the model's exact SentencePiece BPE model
           python3 -m pip install --quiet sentencepiece
           python3 - <<'PY'
           import os
           import sentencepiece as spm
 
           kws_dir = os.path.join(".ci-models", os.environ["KWS_MODEL_NAME"])
-          phrase = os.environ["WAKE_PHRASE"].strip().upper()
-          alias = phrase.replace(" ", "_")
+          phrases = [
+              "HEY NOVA",
+              "HEY NOAH",
+              "A NOVA",
+              "NOVA"
+          ]
 
           sp = spm.SentencePieceProcessor()
           sp.load(os.path.join(kws_dir, "bpe.model"))
 
-          tokens = sp.encode_as_pieces(phrase)
           with open(os.path.join(kws_dir, "tokens.txt"), encoding="utf-8") as f:
               vocab = {line.split()[0] for line in f if line.strip()}
 
-          missing = [t for t in tokens if t not in vocab]
-          if missing:
-              raise SystemExit(f"Tokens missing from tokens.txt: {missing}")
+          lines = []
+          for phrase in phrases:
+              tokens = sp.encode_as_pieces(phrase)
+              if all(t in vocab for t in tokens):
+                  alias = phrase.replace(" ", "_")
+                  lines.append(f"{' '.join(tokens)} @{alias}")
 
-          keyword_line = f"{' '.join(tokens)} @{alias}\n"
           out_path = "app/src/main/assets/kws/keywords.txt"
           with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-              f.write(keyword_line)
+              f.write("\n".join(lines) + "\n")
 
-          print(f"Generated {out_path}: {keyword_line.strip()}")
+          print("Generated keywords.txt:\n" + "\n".join(lines))
           PY
 
       - name: Set up JDK 17

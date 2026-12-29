@@ -34,6 +34,11 @@ sealed class CommandAction {
         val query: String
     ) : CommandAction()
 
+    data class PlayMedia(
+        val appName: String,
+        val query: String
+    ) : CommandAction()
+
     data class SendMessage(
         val app: MessagingApp,
         val recipient: String,
@@ -41,7 +46,7 @@ sealed class CommandAction {
     ) : CommandAction()
 
     data class MakeCall(
-        val target: String // Contact name or spoken phone number
+        val target: String
     ) : CommandAction()
 
     data object EndCall : CommandAction()
