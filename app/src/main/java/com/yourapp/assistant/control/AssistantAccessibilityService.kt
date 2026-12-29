@@ -1,6 +1,9 @@
 package com.yourapp.assistant.control
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -23,9 +26,7 @@ class AssistantAccessibilityService : AccessibilityService() {
         Log.i(TAG, "Accessibility service connected")
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Active queries are driven on-demand by the controllers.
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     override fun onInterrupt() {
         Log.w(TAG, "Accessibility service interrupted")
@@ -47,10 +48,6 @@ class AssistantAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Collects root nodes from all interactive windows (needed for Quick Settings & overlays)
-     * plus the active app window.
-     */
     fun getAllRootNodes(): List<AccessibilityNodeInfo> {
         val roots = mutableListOf<AccessibilityNodeInfo>()
         windows?.forEach { window ->
@@ -76,14 +73,6 @@ class AssistantAccessibilityService : AccessibilityService() {
             if (found != null) return found
         }
         return null
-    }
-
-    fun findAllNodes(predicate: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> {
-        val results = mutableListOf<AccessibilityNodeInfo>()
-        for (root in getAllRootNodes()) {
-            dfsCollect(root, predicate, results)
-        }
-        return results
     }
 
     fun findNodeByTextOrDesc(
@@ -117,11 +106,43 @@ class AssistantAccessibilityService : AccessibilityService() {
         var current = node
         while (current != null) {
             if (current.isClickable) {
-                return current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
             }
             current = current.parent
         }
         return false
+    }
+
+    /**
+     * Clicks via Accessibility first; if the tile/view ignores ACTION_CLICK
+     * (common on ColorOS / realme UI Quick Settings pills), dispatches a real touch tap.
+     */
+    fun tapNodeOrBounds(node: AccessibilityNodeInfo?, preferLeftSide: Boolean = false): Boolean {
+        val target = node ?: return false
+        if (!preferLeftSide && clickNode(target)) return true
+
+        val rect = Rect()
+        target.getBoundsInScreen(rect)
+        if (rect.isEmpty) return clickNode(target)
+
+        // Wide 2x1 pill tiles on realme UI toggle on the left icon side and open settings on the right
+        val tapX = if (preferLeftSide && rect.width() > rect.height() * 1.4f) {
+            rect.left + rect.width() * 0.25f
+        } else {
+            rect.exactCenterX()
+        }
+        val tapY = rect.exactCenterY()
+
+        return tapCoordinates(tapX, tapY)
+    }
+
+    fun tapCoordinates(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
     }
 
     fun setText(node: AccessibilityNodeInfo?, text: String): Boolean {
@@ -153,17 +174,5 @@ class AssistantAccessibilityService : AccessibilityService() {
             if (match != null) return match
         }
         return null
-    }
-
-    private fun dfsCollect(
-        node: AccessibilityNodeInfo,
-        predicate: (AccessibilityNodeInfo) -> Boolean,
-        out: MutableList<AccessibilityNodeInfo>
-    ) {
-        if (predicate(node)) out.add(node)
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            dfsCollect(child, predicate, out)
-        }
     }
 }

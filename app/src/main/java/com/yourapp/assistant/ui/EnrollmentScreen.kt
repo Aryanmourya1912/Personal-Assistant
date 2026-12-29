@@ -192,7 +192,7 @@ fun EnrollmentScreen(
                                 isRecording = true
                                 testResultText = "Listening (2.0s)..."
                                 val clip = VoiceEnrollmentRecorder.recordSample(durationMs = 2000)
-                                val res = voiceprintManager.verifySpeaker(clip, threshold = 0.65f)
+                                val res = voiceprintManager.verifySpeaker(clip, threshold = VoiceprintManager.DEFAULT_THRESHOLD)
                                 val pct = "%.2f".format(res.similarityScore)
                                 testResultText = if (res.isVerified) {
                                     "MATCHED (score: $pct)"

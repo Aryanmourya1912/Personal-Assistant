@@ -15,6 +15,10 @@ data class VerificationResult(
 
 class VoiceprintManager(private val context: Context) {
 
+    companion object {
+        const val DEFAULT_THRESHOLD = 0.48f
+    }
+
     private val voiceprintFile = File(context.filesDir, "owner_voiceprint.bin")
     private var ownerEmbedding: FloatArray? = null
 
@@ -35,8 +39,9 @@ class VoiceprintManager(private val context: Context) {
     fun isEnrolled(): Boolean = ownerEmbedding != null
 
     fun extractEmbedding(samples: FloatArray, sampleRate: Int = 16000): FloatArray? {
+        val voiced = trimSilence(samples, sampleRate)
         val stream = extractor.createStream()
-        stream.acceptWaveform(samples, sampleRate)
+        stream.acceptWaveform(voiced, sampleRate)
         stream.inputFinished()
 
         if (!extractor.isReady(stream)) {
@@ -74,7 +79,7 @@ class VoiceprintManager(private val context: Context) {
     fun verifySpeaker(
         samples: FloatArray,
         sampleRate: Int = 16000,
-        threshold: Float = 0.65f
+        threshold: Float = DEFAULT_THRESHOLD
     ): VerificationResult {
         val target = ownerEmbedding ?: return VerificationResult(false, 0f)
         val candidate = extractEmbedding(samples, sampleRate)
@@ -82,6 +87,56 @@ class VoiceprintManager(private val context: Context) {
 
         val score = cosineSimilarity(target, candidate)
         return VerificationResult(isVerified = score >= threshold, similarityScore = score)
+    }
+
+    /**
+     * Strips leading/trailing room silence so short wake words aren't diluted by empty audio.
+     */
+    private fun trimSilence(samples: FloatArray, sampleRate: Int): FloatArray {
+        val frameSize = sampleRate / 50 // 20ms frames (320 samples)
+        if (samples.size < frameSize * 5) return samples
+
+        val frameCount = samples.size / frameSize
+        val rmsValues = FloatArray(frameCount)
+        var maxRms = 0f
+
+        for (f in 0 until frameCount) {
+            val start = f * frameSize
+            var sumSq = 0f
+            for (i in start until start + frameSize) {
+                val s = samples[i]
+                sumSq += s * s
+            }
+            val rms = sqrt(sumSq / frameSize)
+            rmsValues[f] = rms
+            if (rms > maxRms) maxRms = rms
+        }
+
+        // Dynamic speech threshold (12% of peak energy, floor 0.012f)
+        val energyCutoff = maxOf(0.012f, maxRms * 0.12f)
+        var firstVoiced = -1
+        var lastVoiced = -1
+
+        for (f in 0 until frameCount) {
+            if (rmsValues[f] >= energyCutoff) {
+                if (firstVoiced == -1) firstVoiced = f
+                lastVoiced = f
+            }
+        }
+
+        if (firstVoiced == -1 || lastVoiced <= firstVoiced) return samples
+
+        // Keep 100ms padding on both sides for natural consonant edges
+        val padFrames = 5
+        val startSample = maxOf(0, (firstVoiced - padFrames) * frameSize)
+        val endSample = minOf(samples.size, (lastVoiced + padFrames + 1) * frameSize)
+
+        // Ensure at least 0.35s of audio remains for WeSpeaker
+        return if (endSample - startSample >= (sampleRate * 35) / 100) {
+            samples.copyOfRange(startSample, endSample)
+        } else {
+            samples
+        }
     }
 
     private fun l2Normalize(vector: FloatArray): FloatArray {

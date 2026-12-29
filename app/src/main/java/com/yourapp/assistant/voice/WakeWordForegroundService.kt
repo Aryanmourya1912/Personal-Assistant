@@ -39,7 +39,7 @@ class WakeWordForegroundService : Service() {
         private const val CHANNEL_ID = "assistant_wake_word_channel"
         private const val NOTIFICATION_ID = 1001
         private const val SAMPLE_RATE = 16000
-        private const val VERIFICATION_WINDOW_SAMPLES = SAMPLE_RATE * 2 // 2.0 seconds
+        private const val VERIFICATION_WINDOW_SAMPLES = (SAMPLE_RATE * 16) / 10 // 1.6 seconds
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -98,8 +98,8 @@ class WakeWordForegroundService : Service() {
                 provider = "cpu"
             ),
             keywordsFile = "kws/keywords.txt",
-            keywordsScore = 1.5f,
-            keywordsThreshold = 0.25f
+            keywordsScore = 2.0f,
+            keywordsThreshold = 0.15f
         )
         keywordSpotter = KeywordSpotter(assets, config)
         kwsStream = keywordSpotter.createStream()
@@ -121,7 +121,8 @@ class WakeWordForegroundService : Service() {
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val chunkSize = 1600
+        // 50ms chunks (800 samples) for faster wake-word detection
+        val chunkSize = 800
         audioRecord = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
@@ -170,11 +171,14 @@ class WakeWordForegroundService : Service() {
         }
 
         val recentAudio = getOrderedRingBufferSnapshot()
-        val verification = voiceprintManager.verifySpeaker(recentAudio, threshold = 0.65f)
+        val verification = voiceprintManager.verifySpeaker(
+            recentAudio,
+            threshold = VoiceprintManager.DEFAULT_THRESHOLD
+        )
 
-        // Pause wake-word mic before speaking or running SpeechRecognizer
+        // Release mic immediately
         audioRecord?.stop()
-        delay(100)
+        delay(50)
 
         try {
             if (!verification.isVerified) {
@@ -184,12 +188,13 @@ class WakeWordForegroundService : Service() {
                     success = false,
                     similarityScore = verification.similarityScore
                 )
-                voiceFeedbackManager.speakAndWait("Voice not recognized.", timeoutMs = 2500L)
+                voiceFeedbackManager.speakAndWait("Voice not recognized.", timeoutMs = 2000L)
                 return
             }
 
-            // Short acknowledgement before capturing command
-            voiceFeedbackManager.speakAndWait("Yes?", timeoutMs = 1500L)
+            // Instant 90ms chime instead of slow TTS "Yes?"
+            voiceFeedbackManager.playReadyBeep()
+            delay(80)
 
             val transcript = commandRecognizer.listenOnce()
             if (!transcript.isNullOrBlank()) {
@@ -200,7 +205,6 @@ class WakeWordForegroundService : Service() {
                     success = result.success,
                     similarityScore = verification.similarityScore
                 )
-                // Avoid talking over an outgoing phone call
                 if (!result.message.startsWith("Calling ")) {
                     voiceFeedbackManager.speakAndWait(result.message)
                 }
@@ -211,7 +215,6 @@ class WakeWordForegroundService : Service() {
                     success = false,
                     similarityScore = verification.similarityScore
                 )
-                voiceFeedbackManager.speakAndWait("I didn't catch that.", timeoutMs = 2500L)
             }
         } finally {
             ringBuffer.fill(0f)
