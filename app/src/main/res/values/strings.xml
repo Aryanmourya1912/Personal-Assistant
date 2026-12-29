@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoiceAssistant</string>
+    <string name="accessibility_service_description">Allows your personal voice assistant to open apps, search inside apps, send messages, and toggle Quick Settings on your verified voice command.</string>
+</resources>
